@@ -1,15 +1,15 @@
-
 (function () {
     'use strict';
 
     /*
-     * MOB_INTERFACE 3.3.8
+     * MOB_INTERFACE 3.3.9
+     * CLEANED & OPTIMIZED
+     *
      * 3D CINEMATIC DEPTH
      * TMDB Language-Free Poster Priority
      * Portrait Poster Slideshow
      * Fullscreen Portrait Poster — COVER
      * Single Background Image — No Duplicate
-     * No Landscape Backdrop Replacement
      * Smooth Progressive Background Loading
      * Flicker-Free Background Transition
      * Dynamic Logo Position
@@ -17,6 +17,8 @@
      * Multiple Card Themes
      * Fixed Cinematic Background
      * Scroll Blur & Darkening Overlay
+     * Cinematic Background Parallax
+     * Independent Parallax & Ken Burns Transforms
      * Background & Title Logo Quality Settings
      * Delayed Text Fallback — Logo First
      * Enhanced 3D Logo Depth
@@ -26,8 +28,8 @@
      * Lampa Mobile
      */
 
-    if (window.MOB_INTERFACE_V338_READY) return;
-    window.MOB_INTERFACE_V338_READY = true;
+    if (window.MOB_INTERFACE_V339_READY) return;
+    window.MOB_INTERFACE_V339_READY = true;
 
     var started = false;
 
@@ -45,9 +47,9 @@
     var activeCardElement = null;
 
     var scrollEffectFrame = null;
+    var cleanupFrame = null;
 
     var domObserver = null;
-    var cleanupFrame = null;
     var activeDetailsRequest = null;
 
     var backgroundRequestId = 0;
@@ -56,7 +58,17 @@
     var slideshowIndex = 0;
     var slideshowLoading = false;
 
-    var currentBackgroundMode = 'portrait';
+    /*
+     * PARALLAX SETTINGS
+     */
+
+    var PARALLAX_MAX_OFFSET = 90;
+    var PARALLAX_MAX_SCALE = 1.08;
+    var PARALLAX_SCROLL_DISTANCE = 550;
+
+    /*
+     * SETTINGS
+     */
 
     var settings = [
         { id: 'mobile_interface_animation', value: true },
@@ -194,7 +206,6 @@
         activeBackdrops = [];
         slideshowIndex = 0;
         slideshowLoading = false;
-        currentBackgroundMode = 'portrait';
     }
 
     function cleanupActiveCard(invalidateToken) {
@@ -213,7 +224,7 @@
     }
 
     /*
-     * SCROLL EFFECT
+     * SCROLL EFFECT + CINEMATIC PARALLAX
      */
 
     function getActiveCardScrollTop() {
@@ -271,13 +282,45 @@
 
             var progress = Math.max(
                 0,
-                Math.min(1, scrollTop / 550)
+                Math.min(
+                    1,
+                    scrollTop / PARALLAX_SCROLL_DISTANCE
+                )
             );
+
+            /*
+             * Smooth easing.
+             */
 
             progress = progress * progress * (3 - 2 * progress);
 
+            /*
+             * BLUR
+             */
+
             var blur = (progress * 7).toFixed(2);
+
+            /*
+             * DARKENING
+             */
+
             var dark = (progress * 0.42).toFixed(3);
+
+            /*
+             * PARALLAX
+             */
+
+            var parallaxY = (
+                progress * PARALLAX_MAX_OFFSET * -1
+            ).toFixed(2);
+
+            /*
+             * SCALE
+             */
+
+            var parallaxScale = (
+                1 + progress * (PARALLAX_MAX_SCALE - 1)
+            ).toFixed(4);
 
             backgroundScrollEffect.style.setProperty(
                 '--mi-scroll-blur',
@@ -287,6 +330,16 @@
             backgroundScrollEffect.style.setProperty(
                 '--mi-scroll-dark',
                 dark
+            );
+
+            backgroundElement.style.setProperty(
+                '--mi-parallax-y',
+                parallaxY + 'px'
+            );
+
+            backgroundElement.style.setProperty(
+                '--mi-parallax-scale',
+                parallaxScale
             );
         });
     }
@@ -322,7 +375,7 @@
     }
 
     /*
-     * BACKGROUND ANIMATION
+     * BACKGROUND ANIMATION — KEN BURNS
      */
 
     function getSlideshowInterval() {
@@ -370,24 +423,11 @@
         });
     }
 
-    function restartImageAnimation(img) {
-        if (!img) return;
-
-        img.classList.remove('mi-kenburns');
-
-        if (Lampa.Storage.get('mobile_interface_animation')) {
-            void img.offsetWidth;
-            img.classList.add('mi-kenburns');
-        }
-    }
-
     /*
      * FIXED BACKGROUND
      *
-     * Два шари для плавного переходу
-     * між постерами слайд-шоу.
-     *
-     * Жодного дубльованого або розмитого постера.
+     * Two layers for smooth poster transitions.
+     * No duplicated or blurred poster.
      */
 
     function createFixedBackground(cardElement) {
@@ -398,6 +438,16 @@
         backgroundElement = document.createElement('div');
         backgroundElement.className = 'mi-fixed-background';
         backgroundElement.setAttribute('aria-hidden', 'true');
+
+        backgroundElement.style.setProperty(
+            '--mi-parallax-y',
+            '0px'
+        );
+
+        backgroundElement.style.setProperty(
+            '--mi-parallax-scale',
+            '1'
+        );
 
         backgroundImage = document.createElement('img');
         backgroundImage.className =
@@ -439,16 +489,11 @@
     /*
      * FLICKER-FREE BACKGROUND TRANSITION
      *
-     * mode:
-     * portrait  — вертикальний постер, object-fit: cover
-     * landscape — горизонтальний кадр, object-fit: cover
+     * Preview image loads first.
+     * Final quality image replaces it smoothly.
      */
 
-    function setFixedBackground(url, token, callback, finalUrl, mode) {
-        mode = mode === 'landscape'
-            ? 'landscape'
-            : 'portrait';
-
+    function setFixedBackground(url, token, callback, finalUrl) {
         if (
             !url ||
             token !== activeRenderToken ||
@@ -479,10 +524,6 @@
             );
 
             backgroundImageNext.classList.remove('visible');
-            backgroundImageNext.classList.remove(
-                'mi-portrait',
-                'mi-landscape'
-            );
 
             void backgroundImageNext.offsetWidth;
 
@@ -571,12 +612,6 @@
 
             resetNextLayer();
 
-            next.classList.add(
-                mode === 'portrait'
-                    ? 'mi-portrait'
-                    : 'mi-landscape'
-            );
-
             loadAndDecode(next, source, function (loaded) {
                 if (!loaded || !isRequestValid()) {
                     if (done) done(false);
@@ -607,8 +642,6 @@
 
                     backgroundImage = next;
                     backgroundImageNext = current;
-
-                    currentBackgroundMode = mode;
 
                     updateBackgroundAnimation();
 
@@ -767,10 +800,9 @@
      * POSTER SLIDESHOW
      *
      * Only vertical language-free TMDB posters.
-     * Smooth transition between poster images.
      */
 
-    function getBackdropUrl(item, quality) {
+    function getPosterUrl(item, quality) {
         if (!item || !item.file_path) return '';
 
         return Lampa.TMDB.image(
@@ -815,12 +847,12 @@
 
             var poster = activeBackdrops[nextIndex];
 
-            var previewUrl = getBackdropUrl(
+            var previewUrl = getPosterUrl(
                 poster,
                 'w780'
             );
 
-            var finalUrl = getBackdropUrl(
+            var finalUrl = getPosterUrl(
                 poster,
                 getBackdropQuality()
             );
@@ -843,8 +875,7 @@
 
                     slideshowIndex = nextIndex;
                 },
-                finalUrl,
-                'portrait'
+                finalUrl
             );
 
         }, getSlideshowInterval());
@@ -1370,15 +1401,6 @@
 
     /*
      * PORTRAIT POSTER SELECTION
-     *
-     * Priority:
-     * 1. TMDB posters with iso_639_1 === null
-     * 2. Standard poster from movie.poster_path
-     *
-     * Slideshow only uses language-free portrait posters.
-     * No duplicate poster.
-     * No blurred background.
-     * No landscape backdrop replacement.
      */
 
     function getPortraitPosterUrl(movie, quality) {
@@ -1390,12 +1412,6 @@
             movie.poster_path
         );
     }
-
-    /*
-     * Вибираємо всі придатні безмовні вертикальні постери.
-     * Порядок сортування — рейтинг, кількість голосів
-     * та близькість пропорцій до класичного формату 2:3.
-     */
 
     function chooseLanguageFreePoster(data) {
         var posters = data &&
@@ -1444,10 +1460,6 @@
         return candidates;
     }
 
-    /*
-     * Формуємо URL постера TMDB.
-     */
-
     function getTmdbPosterUrl(poster, quality) {
         if (!poster || !poster.file_path) return '';
 
@@ -1457,10 +1469,6 @@
             poster.file_path
         );
     }
-
-    /*
-     * Завантаження першого постера та запуск слайд-шоу.
-     */
 
     function applyPortraitPosterUrl(
         posterPreviewUrl,
@@ -1487,22 +1495,13 @@
                     stopSlideshow();
                 }
             },
-            posterFinalUrl,
-            'portrait'
+            posterFinalUrl
         );
     }
 
-    /*
-     * Пріоритет:
-     * безмовний вертикальний постер TMDB →
-     * звичайний постер картки.
-     *
-     * Горизонтальні backdrops не використовуються.
-     */
-
-    function applyPortraitBackground(data, movie, backdrops, token) {
+    function applyPortraitBackground(data, movie, token) {
         /*
-         * 1. Шукаємо всі безмовні вертикальні постери.
+         * 1. Language-free vertical TMDB posters.
          */
 
         var languageFreePosters = chooseLanguageFreePoster(data);
@@ -1535,9 +1534,7 @@
         }
 
         /*
-         * 2. Якщо безмовних постерів немає,
-         * використовуємо стандартний poster_path картки.
-         * Слайд-шоу в цьому випадку не запускається.
+         * 2. Standard card poster fallback.
          */
 
         var standardPreview = getPortraitPosterUrl(
@@ -1572,43 +1569,9 @@
         applyTitleLogo(data, movie, $render, token);
         applyStudioLogo(data, movie, $render, token);
 
-        var backdrops = [];
-
-        if (data.images && data.images.backdrops) {
-            backdrops = data.images.backdrops.filter(
-                function (item) {
-                    return item.aspect_ratio > 1.5 &&
-                        (!item.iso_639_1 ||
-                         item.iso_639_1 === 'xx');
-                }
-            );
-
-            if (!backdrops.length) {
-                backdrops = data.images.backdrops.filter(
-                    function (item) {
-                        return item.aspect_ratio > 1.5;
-                    }
-                );
-            }
-
-            if (backdrops.length) {
-                backdrops.sort(function (a, b) {
-                    return (b.vote_average || 0) -
-                        (a.vote_average || 0);
-                });
-
-                backdrops = backdrops.slice(0, 15);
-            }
-        }
-
-        /*
-         * Використовуємо тільки вертикальні безмовні постери.
-         */
-
         applyPortraitBackground(
             data,
             movie,
-            backdrops,
             token
         );
 
@@ -1694,21 +1657,18 @@
                         '');
                 }
 
-                /*
-                 * Якщо запит TMDB не вдався,
-                 * використовуємо стандартний постер картки.
-                 */
-
                 var posterUrl = getPortraitPosterUrl(movie, 'w780');
-                var posterFinal = getPortraitPosterUrl(movie, getBackdropQuality());
+                var posterFinal = getPortraitPosterUrl(
+                    movie,
+                    getBackdropQuality()
+                );
 
                 if (posterUrl) {
                     setFixedBackground(
                         posterUrl,
                         token,
                         null,
-                        posterFinal,
-                        'portrait'
+                        posterFinal
                     );
                 }
             }
@@ -1758,10 +1718,6 @@
             style.id = 'mobile-interface-styles';
             document.head.appendChild(style);
         }
-
-        var posterAnim = Lampa.Storage.get(
-            'mobile_interface_animation'
-        );
 
         var uiAnim = Lampa.Storage.get(
             'mobile_interface_ui_anim'
@@ -1841,18 +1797,16 @@
         css += '.mi-fixed-background{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;pointer-events:none!important;z-index:0!important;background:#050608!important;}';
 
         /*
-         * MAIN BACKGROUND IMAGES
+         * BACKGROUND IMAGES
          *
-         * Два img потрібні тільки для плавного
-         * переходу між різними постерами.
-         * Жодного дублювання одного постера.
+         * Parallax: translate + scale.
+         * Ken Burns: transform.
+         * The two effects remain independent.
          */
 
-        css += '.mi-fixed-background__image{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center center!important;opacity:0;transition:opacity .55s cubic-bezier(.22,.61,.36,1)!important;filter:saturate(1.07) contrast(1.05);will-change:opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden;z-index:1!important;}';
+        css += '.mi-fixed-background__image{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center center!important;opacity:0;transition:opacity .55s cubic-bezier(.22,.61,.36,1),translate .12s linear,scale .12s linear!important;translate:0 var(--mi-parallax-y,0px);scale:var(--mi-parallax-scale,1);filter:saturate(1.07) contrast(1.05);will-change:opacity,translate,scale;backface-visibility:hidden;-webkit-backface-visibility:hidden;z-index:1!important;}';
 
         css += '.mi-fixed-background__image.mi-portrait{object-fit:cover!important;object-position:center center!important;transform-origin:center center!important;}';
-
-        css += '.mi-fixed-background__image.mi-landscape{object-fit:cover!important;object-position:center 35%!important;}';
 
         css += '.mi-fixed-background__image.mi-kenburns{animation:kenBurnsEffect var(--mi-kenburns-duration,28s) ease-in-out infinite;}';
 
@@ -1863,22 +1817,6 @@
          */
 
         css += '.mi-fixed-background__scroll-effect{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:2!important;pointer-events:none!important;background:rgba(0,0,0,var(--mi-scroll-dark,0))!important;-webkit-backdrop-filter:blur(var(--mi-scroll-blur,0px));backdrop-filter:blur(var(--mi-scroll-blur,0px));}';
-
-        /*
-         * ADAPTIVE LANDSCAPE BACKGROUND CROPPING
-         */
-
-        css += '.mi-fixed-background__image.mi-landscape{object-position:center 35%!important;}';
-
-        css += '@media (max-aspect-ratio:3/5){.mi-fixed-background__image.mi-landscape{object-position:center 30%!important;transform-origin:center 35%;}}';
-
-        css += '@media (min-aspect-ratio:3/5) and (max-aspect-ratio:4/5){.mi-fixed-background__image.mi-landscape{object-position:center 38%!important;}}';
-
-        css += '@media (min-aspect-ratio:4/5) and (max-aspect-ratio:1/1){.mi-fixed-background__image.mi-landscape{object-position:center 42%!important;}}';
-
-        css += '@media (min-aspect-ratio:1/1){.mi-fixed-background__image.mi-landscape{object-position:center center!important;}}';
-
-        css += '@media (min-width:430px) and (max-width:600px){.mi-fixed-background__image.mi-landscape{object-position:center 40%!important;}}';
 
         /*
          * GRADIENT
@@ -2350,7 +2288,7 @@
         init();
 
         console.log(
-            '[MOB_INTERFACE] 3.3.8 Portrait Poster Slideshow initialized'
+            '[MOB_INTERFACE] 3.3.9 Cinematic Parallax initialized'
         );
     }
 
