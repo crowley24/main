@@ -62,10 +62,10 @@ var CATEGORIES = [
                 url: 'https://crowley24.github.io/main/Iptv+.js'
             },
             {
-                id: 'Uakino',
-                name: 'UaKino',
-                description: 'Автоматичне програвання фільмів та серіалів з uakino.ax',
-                url: 'https://crowley24.github.io/main/Uakino.js'
+                id: 'Lift',
+                name: 'Lift',
+                description: 'Автоматичне програвання фільмів та серіалів з Lift',
+                url: 'https://crowley24.github.io/main/Lift.js'
             }
         ]
     },
